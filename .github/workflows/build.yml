@@ -1,0 +1,49 @@
+name: Build Xbox package
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: Create signing certificate (self-signed, for Dev Mode sideloading)
+        shell: pwsh
+        run: |
+          $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=AppleEaterDev" -KeyUsage DigitalSignature `
+            -FriendlyName "AppleEater" -CertStoreLocation "Cert:\CurrentUser\My" `
+            -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+          $pwd = ConvertTo-SecureString -String "appleeater" -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath AppleEater\AppleEater.pfx -Password $pwd | Out-Null
+          Export-Certificate -Cert $cert -FilePath AppleEater.cer | Out-Null
+
+      - name: Restore NuGet packages
+        run: msbuild AppleEater\AppleEater.csproj /t:Restore /p:Configuration=Release /p:Platform=x64
+
+      - name: Build x64 package
+        run: >
+          msbuild AppleEater\AppleEater.csproj /m
+          /p:Configuration=Release /p:Platform=x64
+          /p:AppxBundle=Never /p:UapAppxPackageBuildMode=SideloadOnly
+          /p:PackageCertificateKeyFile=AppleEater.pfx /p:PackageCertificatePassword=appleeater
+          /p:AppxPackageDir=${{ github.workspace }}\out\
+
+      - name: Collect package + dependencies
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force upload | Out-Null
+          Get-ChildItem out -Recurse -Include *.msix,*.appx |
+            Where-Object { $_.FullName -notmatch '\\(x86|ARM|arm64|ARM64)\\' } |
+            Copy-Item -Destination upload
+          Copy-Item AppleEater.cer upload
+          Get-ChildItem upload | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AppleEater-Xbox-x64
+          path: upload
