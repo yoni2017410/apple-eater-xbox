@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-2022
@@ -47,3 +50,14 @@ jobs:
         with:
           name: AppleEater-Xbox-x64
           path: upload
+
+      - name: Zip for release
+        shell: pwsh
+        run: Compress-Archive -Path upload\* -DestinationPath AppleEater-Xbox-x64.zip
+
+      - name: Publish release (direct download link)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: The Apple Eater - Xbox build ${{ github.run_number }}
+          files: AppleEater-Xbox-x64.zip
